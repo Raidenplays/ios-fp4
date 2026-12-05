@@ -1,0 +1,8 @@
+stage ->                t=    0.0s
+stage -> loader         t=    0.0s
+smc calls: 1, screens: 0, clean reset: True
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-payload-test/0-payload.png
+ok   the stand-in kernel ran and reset the phone
+ok   kernel segment copied intact to its physical address
+ok   device tree copied behind the kernel
+ok   checksum, boot_args and zeroed bss verified by the kernel itself (green square)

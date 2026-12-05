@@ -1,0 +1,22 @@
+stage ->                t=    0.0s
+stage -> loader         t=    0.0s
+stage -> bands          t=    1.5s
+stage -> facts          t=    5.5s
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-check-mmu/0-bands.png
+stage -> facts fdt      t=    5.5s
+stage -> facts initrd   t=    5.5s
+stage -> hold 1         t=    5.5s
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-check-mmu/1-facts.png
+stage -> psci version   t=   35.5s
+stage -> smp            t=   35.5s
+stage -> fill off       t=   66.0s
+stage -> mmu enable     t=   66.0s
+exception 3 at 0x8008315c (stage mmu enable)
+smc calls: 16, screens: 2, clean reset: False
+ok   TTBR0 0x80098000 is 16K aligned and inside the image
+ok   framebuffer block: identity, Normal non-cacheable, never executable
+ok   every other block in the first 8 GB: identity, Device memory, never executable
+ok   nothing mapped above 8 GB
+ok   image block points at an L3 table
+ok   16 image pages: identity, Normal write-back, executable at EL1
+ok   rest of the image's block stays Device memory

@@ -1,0 +1,4 @@
+out/ramdisk.bin: 4096 bytes of data, pad 0, 4112 bytes total
+out/fp4-probe.img: v3, kernel 253952, ramdisk 4112, total 266240 bytes
+-rwxr-xr-x 1 runner runner 253952 Dec  5 01:44 out/Image
+-rw-r--r-- 1 runner runner 266240 Dec  5 01:44 out/fp4-probe.img

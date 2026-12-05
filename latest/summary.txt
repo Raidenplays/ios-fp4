@@ -1,0 +1,7 @@
+fp4-ci 2026-12-05T01:44:33Z commit ba26095
+probe: built, sha256 567473a1e4c11f75
+shim emu: ok
+shim emu-gic: ok
+shim emu-check-mmu: ok
+shim emu-payload-test: ok
+kernel: none in kout (kernel build failed or was skipped)

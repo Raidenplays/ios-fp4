@@ -1,0 +1,25 @@
+stage ->                t=    0.0s
+stage -> loader         t=    0.0s
+stage -> bands          t=    1.5s
+stage -> facts          t=    5.5s
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-gic/0-bands.png
+stage -> facts fdt      t=    5.5s
+stage -> facts initrd   t=    5.5s
+stage -> hold 1         t=    5.5s
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-gic/1-facts.png
+stage -> psci version   t=   35.5s
+stage -> smp            t=   35.5s
+stage -> fill off       t=   66.0s
+stage -> mmu enable     t=   66.0s
+stage -> fill on        t=   66.0s
+stage -> gic sre        t=   66.0s
+stage -> gic dist       t=   66.0s
+stage -> gic redist     t=   66.0s
+stage -> gic config     t=   66.0s
+stage -> gic vtimer     t=   66.0s
+stage -> gic sgi        t=   66.3s
+stage -> done           t=   66.7s
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-gic/2-mmu-gic-partial.png
+screen saved: /home/runner/work/ios-fp4/ios-fp4/ciout/emu-gic/3-final.png
+restart reason <- 0x77665500 at t=136.7s (delays only: drawing takes no emulated time)
+smc calls: 17, screens: 4, clean reset: True
