@@ -6,9 +6,15 @@ value: docs/FP4_HARDWARE.md.
 """
 
 # Splash framebuffer the bootloader leaves scanned out (cont_splash_region), a8r8g8b8.
-FB_BASE, FB_SIZE = 0xa0000000, 0x2300000
+FB_BASE = 0xa0000000
 FB_W, FB_H = 1080, 2340
 FB_STRIDE = FB_W * 4
+# What the kernel's framebuffer console maps: the visible frame only, rounded
+# to 16K pages (0x9a4000). The reserved region is 0x2300000 (35 MB), but the
+# kernel's early I/O page tables are sized from the frame itself
+# (arm_vm_init.c: 2 MB + frame + 10 MB per 256 MB of RAM), and mapping all
+# 35 MB ran off their end: "pmap_map_bd_with_options: no PTE" in QEMU, CI run 2.
+FB_SIZE = (FB_STRIDE * FB_H + 0x3fff) & ~0x3fff
 
 # Kernel-managed RAM. XNU maps everything from its own image up to
 # base + size with cacheable blocks, so the window must not contain a region
