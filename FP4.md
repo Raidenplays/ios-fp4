@@ -66,7 +66,7 @@ The image uses boot header v3, the format of the FP4's own `boot.img`: the devic
 
 The kernel is built by GitHub Actions (`.github/workflows/fp4.yml`) on every push to `fp4` that touches `xnu/patches/`, `shim/` or `tools/`:
 
-1. **kernel** (macOS runner, about 40 minutes, cached by patch series): upstream's recipe plus `0900-fp4-early-framebuffer.patch`. A numbered patch that fails to apply stops the build instead of being skipped.
+1. **kernel** (macOS runner, about 40 minutes, cached by patch series): upstream's recipe plus this fork's `09xx` patches. A numbered patch that fails to apply stops the build instead of being skipped. GitHub retired the macOS 14 runners (and with them Xcode 15) on 2026-11-02, so this builds on `macos-15` with Xcode 16.0; `0901` adds the `IORPC.kernelContent` member that Xcode 16's `iig` expects. Upstream's `xnu.yml` still names `macos-14` and no longer starts.
 2. **image** (Linux, a few minutes): builds the shim, runs the emulator desk checks, packs `fp4-xnu-boot.img`, and boots the same kernel in QEMU for a minute.
 
 Where the results go:
@@ -120,6 +120,7 @@ The emulator checks logic and layout. It has no 16K pages, no interrupt controll
 | `tools/fp4-emu-test.py` | New. Emulator desk check |
 | `runner/` | New. `fp4run`, the PC-side program that runs an image on the phone unattended |
 | `xnu/patches/0900-fp4-early-framebuffer.patch` | New. Early kernel console on the FP4's framebuffer; board constants in `SWEET.h` |
+| `xnu/patches/0901-xcode16-iorpc-kernelcontent.patch` | New. Lets the kernel build with Xcode 16, the oldest Xcode GitHub still hosts |
 | `tools/board.py`, `tools/mkadt.py`, `tools/qemu-sweet.py` | FP4 framebuffer and memory windows; storage node opt-in (`--ufs`) |
 | `shim/loader.c` | Shifts a payload that lands at an odd address behind the vendor ramdisk |
 | `tools/fp4-ci.sh`, `.github/workflows/fp4.yml` | New. Image build, QEMU boot test, results branch |
@@ -136,6 +137,8 @@ Observed means seen in a tool's output; nothing below has been observed on a rea
 
 - **2026-12-04, stage 1.** Probe image builds (clang/lld locally). Observed in the Unicorn emulator: all screens draw, the blob is found behind a fake vendor ramdisk at an odd offset, PSCI CPU_ON for 7 cores, 16K page tables correct, clean reset after 136.7 s of delays. Not observed anywhere: the MMU actually switching on, a real interrupt, the panic screen, `fastboot boot` accepting a header v3 image on the FP4.
 - **2026-12-04, stage 2 prep.** All 81 upstream patches plus `0900` apply cleanly to xnu-8796.141.3 (checked locally with `git apply`). The loader's alignment shift passes a host test (1407 cases) and an emulator test with a stand-in kernel. The kernel has not been compiled with the FP4 patch yet: the first CI run does that. The gcc build of the shim (what CI uses) has not been run either; locally only clang was available.
+- **2026-12-04, CI run 1** (commit `ba26095`). Kernel job cancelled before it started: "The configuration 'macos-14-arm64-us-default' is not supported" (image retired). Image job observed working: the gcc-built shim passes all four emulator checks, `fp4run` builds, the artifact uploads, and `ci-results` is written.
+- **2026-12-04, Xcode 16.** Moved the kernel job to `macos-15` / Xcode 16.0 and added `0901-xcode16-iorpc-kernelcontent.patch`. Whether xnu-8796 plus the series compiles with Xcode 16's clang and SDK is not known yet; expect further compile fixes, each as a new `09xx` patch. `kernel-build-errors.txt` on `ci-results` lists them after a failed run.
 - **Guesses to confirm with the probe:** RAM exists at `0x100000000`..`0x1c0000000` on both the 6 GB and 8 GB FP4; the bootloader's framebuffer is at `0xa0000000` in a8r8g8b8; both core types support 16K pages.
 - **Next:** read `ci-results` after the first run and fix whatever the build or the QEMU boot shows. On the phone: run the probe (`fp4run.exe`), film the three screens.
 
