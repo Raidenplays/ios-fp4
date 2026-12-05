@@ -1,24 +1,28 @@
 /*
- * Milestone 2: one boot answers the questions that decide the XNU port.
- *   - CPU feature registers (16K granule, GIC sysreg interface)
- *   - PSCI/SMCCC version and which PSCI calls the Qualcomm TZ offers
- *   - SMP: PSCI CPU_ON for the 7 secondaries, each reports its MPIDR
- *   - GICv3 Group 1 IRQ from the virtual timer (INTID 19 on Qualcomm)
- * Any unexpected exception paints a blue panic screen.
+ * Fairphone 4 boot shim.
+ *
+ * ABL starts this as if it were a Linux kernel (EL1, MMU off, x0 = device
+ * tree). If the ramdisk carries an xnu payload, loader.c boots it. Otherwise
+ * this is the probe: three screens that answer, on the real phone, the
+ * questions the XNU port depends on.
+ *
+ *   0  colour bands      - is the framebuffer where and what we think it is
+ *   1  boot facts        - CPU features, RAM banks, where ABL put our ramdisk
+ *   2  cores             - PSCI CPU_ON for all 8, each reports its ID registers
+ *   3  mmu / psci / gic  - 16K-page MMU, PSCI version, GICv3 timer interrupt
+ *
+ * Nothing is written outside RAM and the SoC's interrupt controller. Any
+ * unexpected exception paints a blue panic screen. Based on ios-sweet's shim.
  */
 #include <stdint.h>
+#include "board.h"
 #include "console.h"
+#include "fdt.h"
+#include "initrd.h"
 #include "mmu.h"
 #include "loader.h"
 #include "ufs.h"
 
-#define IMEM_RESTART_REASON	0x146aa65cUL	/* qcom,msm-imem restart_reason@65c */
-#define RESTART_BOOTLOADER	0x77665500U
-#define PSHOLD			0x0c264000UL
-
-#define GICD_BASE		0x17a00000UL
-#define GICR_BASE		0x17a60000UL
-#define GICR_SIZE		0x100000UL
 #define GICR_PE_SIZE		0x20000UL
 #define GICR_TYPER		0x08
 #define GICR_WAKER		0x14
@@ -30,8 +34,6 @@
 #define GICR_ISPENDR0		(GICR_SGI + 0x200)
 #define GICR_ISACTIVER0		(GICR_SGI + 0x300)
 #define GICR_ICFGR1		(GICR_SGI + 0xc04)
-#define VTIMER_INTID		19	/* DT: <GIC_PPI 3 ...>, not the usual 27 */
-#define PTIMER_INTID		18	/* DT: <GIC_PPI 2 ...> */
 #define SGI_INTID		1
 
 #define PSCI_VERSION		0x84000000UL
@@ -45,7 +47,6 @@
 #define PSCI_SYSTEM_RESET2	0xc4000012UL
 #define SMCCC_VERSION		0x80000000UL
 
-#define NR_CPUS			8
 
 #define rsr(r) ({ uint64_t _v; __asm__ volatile("mrs %0, " r : "=r"(_v)); _v; })
 #define wsr(r, v) __asm__ volatile("msr " r ", %0" : : "r"((uint64_t)(v)))
@@ -60,7 +61,7 @@ extern char secondary_entry[];
 
 static const char *stage;	/* set at runtime: no absolute pointers in data */
 static volatile uint64_t sec_mpidr[NR_CPUS];
-static volatile uint64_t sec_probe[4];	/* CPU1 redistributor write test */
+static volatile uint64_t sec_midr[NR_CPUS], sec_pfr0[NR_CPUS], sec_mmfr0[NR_CPUS];
 static volatile uint32_t irq_count, irq_other, irq_last;
 static volatile int irq_src;
 
@@ -91,20 +92,44 @@ static uint64_t smc(uint64_t fn, uint64_t a1, uint64_t a2, uint64_t a3)
 static uint64_t now(void)
 {
 	isb();
-	return rsr("cntpct_el0");
+	return rsr("cntvct_el0");
+}
+
+static uint64_t timer_hz(void)
+{
+	uint64_t f = rsr("cntfrq_el0");
+	return f ? f : TIMER_HZ_FALLBACK;
 }
 
 static void delay_ms(unsigned ms)
 {
-	uint64_t end = now() + rsr("cntfrq_el0") / 1000 * ms;
+	uint64_t end = now() + timer_hz() / 1000 * ms;
 	while (now() < end)
 		;
 }
 
+/*
+ * How long each part of the probe lasts. The PC-side runner (runner/classify.go)
+ * has no data channel back from the phone: it tells how far the probe got from
+ * how long the phone takes to reappear in fastboot. A crash holds its screen for
+ * RESET_PANIC_S, a clean finish for RESET_OK_S, and the values are chosen so
+ * that no two outcomes take the same time. Change them in both places.
+ */
+#define LOADER_MS	1500	/* "looking for an xnu payload" */
+#define BANDS_MS	4000	/* colour bands */
+#define HOLD_MS		30000	/* probe screens 1 and 2 */
+#define RESET_OK_S	70	/* probe screen 3, after a clean run */
+#define RESET_PANIC_S	40	/* blue panic screen */
+
 static void __attribute__((noreturn)) reset(unsigned after_s)
 {
+	char msg[] = "in 000s";
+
+	msg[3] = '0' + after_s / 100 % 10;
+	msg[4] = '0' + after_s / 10 % 10;
+	msg[5] = '0' + after_s % 10;
 	con_skip();
-	con_str("RESET", after_s > 20 ? "in 40s" : "in 20s");
+	con_str("RESET", msg);
 	delay_ms(after_s * 1000);
 	wr32(IMEM_RESTART_REASON, RESTART_BOOTLOADER);
 	__asm__ volatile("dsb sy" ::: "memory");
@@ -129,9 +154,9 @@ static void irq_handler(void)
 	else
 		irq_other++;
 	if (id == VTIMER_INTID)
-		wsr("cntv_tval_el0", rsr("cntfrq_el0") / 100);	/* 10 ms */
+		wsr("cntv_tval_el0", timer_hz() / 100);	/* 10 ms */
 	else if (id == PTIMER_INTID)
-		wsr("cntp_tval_el0", rsr("cntfrq_el0") / 100);
+		wsr("cntp_tval_el0", timer_hz() / 100);
 	wsr("icc_eoir1_el1", iar);
 	isb();
 }
@@ -158,48 +183,56 @@ void exc_handler(uint64_t slot, uint64_t *regs)
 	con_hex("X0", regs[0]);
 	con_hex("X1", regs[1]);
 	con_hex("X30", regs[29]);	/* stashed lr is just above the frame */
-	reset(40);
+	reset(RESET_PANIC_S);
 }
 
 /* ---- SMP ---- */
 
-static uintptr_t find_gicr(void);
-
+/* Runs on each secondary core with the MMU off, then powers the core down again. */
 void secondary_main(uint64_t idx)
 {
-	sec_mpidr[idx] = rsr("mpidr_el1") | (1ULL << 63);
-	if (idx == 1) {
-		uintptr_t r = find_gicr();
-		if (r) {
-			sec_probe[0] = rd32(r + GICR_IGROUPR0);
-			wr32(r + GICR_IGROUPR0, 0xffffffff);
-			sec_probe[1] = rd32(r + GICR_IGROUPR0);
-			wr8(r + GICR_IPRIORITYR + 19, 0xa0);
-			sec_probe[2] = rd32(r + GICR_IPRIORITYR + 16);
-		}
-		sec_probe[3] = r ? 1 : 0xdead;
-	}
+	sec_midr[idx] = rsr("midr_el1");
+	sec_pfr0[idx] = rsr("id_aa64pfr0_el1");
+	sec_mmfr0[idx] = rsr("id_aa64mmfr0_el1");
+	sec_mpidr[idx] = rsr("mpidr_el1") | (1ULL << 63);	/* written last: "I ran" */
 	__asm__ volatile("dsb sy" ::: "memory");
 	smc(PSCI_CPU_OFF, 0, 0, 0);
 }
 
-static void __attribute__((unused)) test_smp(void)
+static void core_lines(int i, int64_t ret, uint64_t midr, uint64_t pfr0, uint64_t mmfr0)
+{
+	char label[] = "CPU0";
+
+	label[3] = '0' + i;
+	con_hex2(label, "ret=", (uint32_t)ret, "midr=", (uint32_t)midr);
+	con_hex2("", "pfr0=", (uint32_t)pfr0, "mmfr0=", (uint32_t)mmfr0);
+}
+
+/*
+ * Start every other core through PSCI and let each report its ID registers.
+ * Must run before the MMU is on: the secondaries write their results with
+ * caches off, and the boot core has to read them the same way.
+ */
+static void test_smp(void)
 {
 	stage = "smp";
 	uint64_t self = rsr("mpidr_el1") & 0xffffff;
 	int64_t ret[NR_CPUS];
 
-	for (int i = 1; i < NR_CPUS; i++)
-		ret[i] = smc(PSCI_CPU_ON, (uint64_t)i << 8, (uintptr_t)secondary_entry, i);
+	for (int i = 0; i < NR_CPUS; i++) {
+		ret[i] = 0;
+		if (((uint64_t)i << 8) != self)
+			ret[i] = smc(PSCI_CPU_ON, (uint64_t)i << 8, (uintptr_t)secondary_entry, i);
+	}
 	delay_ms(500);
-	for (int i = 1; i < NR_CPUS; i++) {
-		char label[] = "CPU0";
-		label[3] = '0' + i;
+	for (int i = 0; i < NR_CPUS; i++) {
 		if (((uint64_t)i << 8) == self)
-			con_str(label, "is boot cpu");
+			core_lines(i, 0xb007, rsr("midr_el1"), rsr("id_aa64pfr0_el1"),
+				   rsr("id_aa64mmfr0_el1"));
+		else if (sec_mpidr[i])
+			core_lines(i, ret[i], sec_midr[i], sec_pfr0[i], sec_mmfr0[i]);
 		else
-			con_hex2(label, "ret=", (uint32_t)ret[i], "mpidr=",
-				 (uint32_t)sec_mpidr[i] | (sec_mpidr[i] ? 0 : 0xdead0000));
+			con_hex2("CPU?", "n=", i, "ret=", (uint32_t)ret[i]);	/* never ran */
 	}
 }
 
@@ -229,7 +262,7 @@ static void gicd_wait_rwp(void)
 /* Run one interrupt source for ~300 ms and report what the GIC saw. */
 static void irq_window(const char *label, uintptr_t r, int src)
 {
-	uint64_t f = rsr("cntfrq_el0");
+	uint64_t f = timer_hz();
 	uint32_t pend = 0, act = 0, isr = 0, hppi = 0x3ff, ist = 0;
 
 	irq_count = irq_other = 0;
@@ -342,10 +375,7 @@ static void test_gic(void)
 
 /* ---- main ---- */
 
-static void __attribute__((unused)) psci_line(const char *label, uint64_t fn)
-{
-	con_hex2(label, "feat=", smc(PSCI_FEATURES, fn, 0, 0), 0, 0);
-}
+void shim_main(uint64_t dtb);
 
 static uint64_t scratch[8192];	/* 64KB, lives in our (later cacheable) image */
 
@@ -367,69 +397,167 @@ static uint64_t ticks_mem(void)
 
 static uint32_t to_us(uint64_t ticks)
 {
-	return ticks * 10 / 192;	/* 19.2 MHz */
+	return ticks * 1000000 / timer_hz();
+}
+
+/* Screen 0: red, green, blue, white from the top. Wrong order = wrong pixel format. */
+static void screen_bands(void)
+{
+	stage = "bands";
+	con_band(0, FB_H / 4, RED);
+	con_band(FB_H / 4, FB_H / 2, GREEN);
+	con_band(FB_H / 2, FB_H * 3 / 4, 0xff0000ffU);
+	con_band(FB_H * 3 / 4, FB_H, WHITE);
+	delay_ms(BANDS_MS);
+}
+
+/* Screen 1: what the boot core is, and what ABL handed us. */
+static void screen_facts(uint64_t dtb)
+{
+	struct initrd_info rd;
+	uintptr_t val;
+	uint32_t len;
+
+	stage = "facts";
+	con_clear(DKGREEN);
+	con_str("FP4", "probe 1/3: boot facts");
+	con_skip();
+	con_hex2("EL", "cur=", rsr("currentel") >> 2, "hz=", timer_hz());
+	con_hex("SCTLR", rsr("sctlr_el1"));
+	con_hex("MIDR", rsr("midr_el1"));
+	con_hex("MPIDR", rsr("mpidr_el1"));
+	con_hex("PFR0", rsr("id_aa64pfr0_el1"));
+	con_hex("MMFR0", rsr("id_aa64mmfr0_el1"));
+	con_hex("MMFR1", rsr("id_aa64mmfr1_el1"));
+	con_hex("MMFR2", rsr("id_aa64mmfr2_el1"));
+	con_hex("ISAR0", rsr("id_aa64isar0_el1"));
+	con_hex("ISAR1", rsr("id_aa64isar1_el1"));
+	con_skip();
+
+	stage = "facts fdt";
+	con_hex2("DTB", "at=", dtb, "hi=", dtb >> 32);
+	if (!fdt_valid(dtb)) {
+		con_str("DTB", "no valid device tree in x0");
+		return;
+	}
+	con_hex2("DTB", "size=", fdt_totalsize(dtb), 0, 0);
+
+	/* RAM banks: /memory reg = <base size>..., cell counts from the root node */
+	int ac = 2, sc = 2;
+	if (fdt_prop(dtb, "", "#address-cells", &val, &len) && len == 4)
+		ac = fdt_cells(val, 1);
+	if (fdt_prop(dtb, "", "#size-cells", &val, &len) && len == 4)
+		sc = fdt_cells(val, 1);
+	if (ac >= 1 && ac <= 2 && sc >= 1 && sc <= 2 &&
+	    fdt_prop(dtb, "memory", "reg", &val, &len)) {
+		int n = len / (4 * (ac + sc));
+		con_hex2("MEM", "banks=", n, 0, 0);
+		for (int i = 0; i < n && i < 8; i++) {
+			uintptr_t e = val + (uintptr_t)i * 4 * (ac + sc);
+			con_hex(" base", fdt_cells(e, ac));
+			con_hex(" size", fdt_cells(e + 4 * ac, sc));
+		}
+	} else {
+		con_str("MEM", "no /memory reg");
+	}
+	con_skip();
+
+	/* Where ABL put the ramdisk, and where our blob landed inside it */
+	stage = "facts initrd";
+	if (!initrd_find(dtb, &rd)) {
+		con_str("INITRD", "none in /chosen");
+		return;
+	}
+	con_hex(" rd lo", rd.rd_start);
+	con_hex(" rd hi", rd.rd_end);
+	con_hex(" rd @0", rd_be64(rd.rd_start));	/* vendor ramdisk magic */
+	if (!rd.blob) {
+		con_str("BLOB", "trailer not found");
+		return;
+	}
+	con_hex(" blob", rd.blob);
+	con_hex2("BLOB", "size=", rd.blob_size, "slack=", rd.tail_slack);
+	con_hex2("VENDRD", "size=", rd.blob - rd.rd_start, "mod8=", (rd.blob - rd.rd_start) & 7);
+	con_str("BLOB", bytes_eq(rd.blob, "FP4PROBE", 8) ? "probe marker ok" : "unknown content");
+	if (fdt_prop(dtb, "chosen", "bootargs", &val, &len))
+		con_hex2("CMDLINE", "len=", len, 0, 0);
+}
+
+static void screen_cores(void)
+{
+	con_clear(DKGREEN);
+	con_str("FP4", "probe 2/3: cores (psci cpu_on)");
+	con_skip();
+	stage = "psci version";
+	con_hex2("PSCI", "ver=", smc(PSCI_VERSION, 0, 0, 0), "smccc=", smc(SMCCC_VERSION, 0, 0, 0));
+	con_skip();
+	test_smp();
+}
+
+static void screen_mmu_gic(void)
+{
+	struct mmu_info mi;
+
+	stage = "fill off";
+	uint64_t fill_off = ticks_fill(DKGREEN);
+	uint64_t mem_off = ticks_mem();
+
+	/* The MMU test uses XNU's 16K pages; refuse instead of hanging without them. */
+	stage = "mmu enable";
+	int rc = ((rsr("id_aa64mmfr0_el1") >> 20) & 0xf) ? mmu_enable(&mi) : -2;
+
+	stage = "fill on";
+	uint64_t fill_on = rc ? 0 : ticks_fill(DKGREEN);
+	uint64_t mem_on = rc ? 0 : ticks_mem();
+
+	con_clear(DKGREEN);
+	con_str("FP4", "probe 3/3: mmu, gic, timer");
+	con_skip();
+	if (rc) {
+		con_hex2("MMU", "rc=", rc, 0, 0);
+		con_str("MMU", rc == -2 ? "no 16K granule on this core" : "image spans >2 blocks");
+	} else {
+		con_hex2("IMAGE", "lo=", mi.img_lo, "hi=", mi.img_hi);
+		con_hex2("MMU", "rc=", rc, "l3=", mi.n_l3);
+		con_hex("TTBR0", mi.ttbr);
+		con_hex("SCTLR0", mi.sctlr_before);
+		con_hex("SCTLR1", mi.sctlr_after);
+		con_hex("TCR", rsr("tcr_el1"));
+		con_hex("PAR img", mmu_probe((uintptr_t)shim_main));
+		con_hex("PAR fb", mmu_probe(FB_PHYS + 0x1000));
+		con_hex("PAR gic", mmu_probe(GICD_BASE));
+		con_hex("PAR 12G", mmu_probe(0x300000000UL));
+		con_hex2("FILL us", "off=", to_us(fill_off), "on=", to_us(fill_on));
+		con_hex2("MEM us", "off=", to_us(mem_off), "on=", to_us(mem_on));
+	}
+	con_skip();
+	test_gic();
 }
 
 void shim_main(uint64_t dtb)
 {
-	struct mmu_info mi;
-
 	/* An xnu payload in the ramdisk means: boot it (MMU stays off). */
 	stage = "loader";
-	con_clear(RED);
-	con_str("SHIM", "sweet milestone 4: xnu loader");
+	con_clear(BLACK);
+	con_str("SHIM", "fp4: looking for an xnu payload");
 	con_skip();
 	const char *why = loader_boot(dtb);
 	con_str("LOADER", why);
-	con_skip();
+	delay_ms(LOADER_MS);
 
-	/* No payload: probe the internal UFS while the MMU is still off. */
-	stage = "ufs";
-	test_ufs();
-	con_skip();
-	/* Keep the probe results on screen (later tests clear it); reset after 3 min. */
-	con_str("UFS", "probe done, reset in ~3 min");
-	delay_ms(180000);
-	reset(20);
+	/* No payload: this is the probe image. */
+	screen_bands();
+	screen_facts(dtb);
+	stage = "hold 1";
+	delay_ms(HOLD_MS);
 
-	stage = "fill off";
-	uint64_t fill_off = ticks_fill(RED);
-	uint64_t mem_off = ticks_mem();
+	screen_cores();		/* before the MMU: see test_smp() */
+	stage = "hold 2";
+	delay_ms(HOLD_MS);
 
-	stage = "mmu enable";
-	int rc = mmu_enable(&mi);
-
-	stage = "fill on";
-	uint64_t fill_on = rc ? 0 : ticks_fill(RED);
-	uint64_t mem_on = rc ? 0 : ticks_mem();
-	if (rc)
-		con_clear(RED);
-
-	con_str("SHIM", "sweet milestone 3");
-	con_skip();
-	con_hex2("DTB", "at=", dtb, "magic=", dtb ? __builtin_bswap32(rd32(dtb)) : 0);
-	con_hex2("IMAGE", "lo=", mi.img_lo, "hi=", mi.img_hi);
-	con_hex2("MMU", "rc=", rc, "l3=", mi.n_l3);
-	con_hex2("TTBR0", "pa=", mi.ttbr, "pa_hi=", mi.ttbr >> 32);
-	con_hex("SCTLR0", mi.sctlr_before);
-	con_hex("SCTLR1", mi.sctlr_after);
-	con_hex("TCR", rsr("tcr_el1"));
-	con_hex2("PARANGE", "mmfr0=", rsr("id_aa64mmfr0_el1") & 0xf, "tg16=", (rsr("id_aa64mmfr0_el1") >> 20) & 0xf);
-	con_skip();
-	con_hex("PAR img", mmu_probe((uintptr_t)shim_main));
-	con_hex("PAR fb", mmu_probe(FB_PHYS + 0x1000));
-	con_hex("PAR gic", mmu_probe(GICD_BASE));
-	con_hex("PAR 12G", mmu_probe(0x300000000UL));
-	con_skip();
-	con_hex2("FILL us", "off=", to_us(fill_off), "on=", to_us(fill_on));
-	con_hex2("MEM us", "off=", to_us(mem_off), "on=", to_us(mem_on));
-	con_skip();
-
-	stage = "psci";
-	con_hex2("PSCI", "ver=", smc(PSCI_VERSION, 0, 0, 0), "smccc=", smc(SMCCC_VERSION, 0, 0, 0));
-	con_skip();
-	test_gic();
-
+	screen_mmu_gic();
 	stage = "done";
-	reset(40);
+	con_skip();
+	con_str("DONE", "back to fastboot after this");
+	reset(RESET_OK_S);
 }

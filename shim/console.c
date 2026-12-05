@@ -26,6 +26,15 @@ void con_clear(uint32_t bg)
 	row = 0;
 }
 
+void con_band(int y0, int y1, uint32_t c)
+{
+	for (int y = y0; y < y1 && y < FB_H; y++) {
+		volatile uint32_t *line = con_fb + y * (FB_STRIDE / 4);
+		for (int x = 0; x < FB_W; x++)
+			line[x] = c;
+	}
+}
+
 static void put_char(int col, char ch, uint32_t fg)
 {
 	if (ch < 0x20 || ch > 0x7e)

@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include "console.h"
 #include "fdt.h"
+#include "initrd.h"
 #include "loader.h"
 
 #define BOOT_LINE_LENGTH	608
@@ -65,30 +66,31 @@ static void zero64(uintptr_t dst, uint64_t n)
 		d[i] = 0;
 }
 
-static int magic_ok(const char *m)
-{
-	static const char want[] = "SWEETXNU";
-	for (int i = 0; i < 8; i++)
-		if (m[i] != want[i])
-			return 0;
-	return 1;
-}
-
 typedef void (*xnu_entry_t)(uint64_t boot_args_pa);
 
 const char *loader_boot(uintptr_t dtb)
 {
-	uint64_t rd_start, rd_end;
+	struct initrd_info rd;
 
-	if (!fdt_chosen_u64(dtb, "linux,initrd-start", &rd_start) ||
-	    !fdt_chosen_u64(dtb, "linux,initrd-end", &rd_end))
+	if (!initrd_find(dtb, &rd))
 		return "no initrd in /chosen";
-	con_hex2("INITRD", "lo=", rd_start, "hi=", rd_end);
+	con_hex2("INITRD", "lo=", rd.rd_start, "hi=", rd.rd_end);
 
-	const struct payload *p = (const struct payload *)rd_start;
-	if (!magic_ok(p->magic))
+	/*
+	 * FP4 (boot image v3): our blob sits behind the vendor ramdisk, found
+	 * through its trailer. Without a trailer fall back to the start of the
+	 * ramdisk, which is where a v2 image (ios-sweet's layout) puts it.
+	 */
+	uint64_t rd_start = rd.blob ? rd.blob : rd.rd_start;
+	uint64_t rd_end = rd.rd_end;
+
+	if (!bytes_eq(rd_start, "SWEETXNU", 8))
 		return "no SWEETXNU payload";
-	if (p->version != 1 || (p->adt_off & 7) || (rd_start & 7))
+	/* The copy loops below use aligned 8-byte loads (MMU off = Device memory). */
+	if (rd_start & 7)
+		return "payload not 8-byte aligned (pad the blob)";
+	const struct payload *p = (const struct payload *)rd_start;
+	if (p->version != 1 || (p->adt_off & 7))
 		return "bad payload header";
 
 	uint64_t pa_of_va_base = p->phys_base - p->virt_base;	/* pa = va + this */
