@@ -1,0 +1,103 @@
+# iOS 16 on the Fairphone 4
+
+A port of [ios-sweet](https://github.com/dipa-studio/ios-sweet) (Apple's open-source XNU kernel plus the real iOS 16 userland, on a Redmi Note 10 Pro) to the Fairphone 4. The FP4's Snapdragon 750G (SM7225, "lagoon") is a close relative of the Redmi's 732G: same interrupt controller, timer, storage controller and reset registers at the same addresses. The upstream README still describes the Redmi; this file tracks the FP4.
+
+## Where it stands
+
+| Stage | What it proves | State |
+| --- | --- | --- |
+| 1. Probe | Our own code runs on the phone and can draw; CPU features, RAM layout, all 8 cores, interrupts | **image built, checked in an emulator, waiting for its first run on a phone** |
+| 2. Kernel console | XNU builds for the FP4 and prints its boot log on the screen | next |
+| 3. Storage and root | UFS driver reads `userdata`; iOS root image; launchd starts | |
+| 4. Display and GUI | SpringBoard draws at 1080x2340 | |
+| 5. Input | Himax touchscreen over I2C; power and volume keys | |
+| 6. All cores | The two Cortex-A77s as well as the six A55s | |
+
+Stages 1 and 2 never write to the phone's storage. Stage 3 is the first one that does: it overwrites `userdata`, which erases Android's data.
+
+## Stage 1: the probe
+
+`fp4-probe.img` is a tiny program dressed up as an Android boot image. The bootloader loads it into RAM believing it is a Linux kernel; it paints the screen and reports what it finds. It shows four screens, then sends the phone back to fastboot by itself:
+
+| Screen | Stays | What to look for |
+| --- | --- | --- |
+| Colour bands | 4 s | Red, green, blue, white from the top. Any other order means the pixel format is not what we assumed |
+| 1/3 boot facts | 30 s | CPU ID registers, RAM banks, where the bootloader put our data |
+| 2/3 cores | 30 s | One pair of lines per core. `ret=00000000` means the core started |
+| 3/3 mmu, gic, timer | 70 s | `VTIMER irqs=` should be about `0000001E` (30 timer interrupts in 300 ms) |
+
+A blue screen is the shim's own crash report: photograph it, it names the stage and the faulting address. It stays up for 40 seconds.
+
+### Running it
+
+The bootloader has to be unlocked ([Fairphone's instructions](https://support.fairphone.com/hc/en-us/articles/10492476238865)). Unlocking wipes the phone. Only the first unlock (`fastboot flashing unlock`) is needed here; nothing in this project touches the critical partitions.
+
+The easy way is the runner, which needs no typing after it starts (Windows: `fp4run.exe`; see [runner/README.md](runner/README.md)):
+
+```
+fp4run.exe
+```
+
+It sends the phone to the bootloader, checks that it is an unlocked Fairphone 4, loads the probe, waits, and writes `fp4run-report.txt`. Because each outcome of the probe takes a different time, the runner can tell a clean run from a crash on screen 1, 2 or 3 without anyone watching.
+
+By hand it is two commands:
+
+```sh
+fastboot oem device-info          # "Device unlocked: true"?
+fastboot boot fp4-probe.img       # loads into RAM only; nothing is flashed
+```
+
+Film the screen or photograph each of the three text screens. Every number on them feeds the next stage:
+
+- `MEM` banks decide where the kernel is loaded.
+- `VENDRD size/mod8` decides how the kernel payload is packed (see `tools/mkblob.py`).
+- `mmfr0` on each core says whether it supports the 16K pages iOS 16 needs. On the Redmi Note 12 the small cores did not.
+- `pfr0` on each core says where 32-bit code can run, which matters for the later iOS 6 work.
+
+If the phone sits on the fastboot screen, reboots, or shows nothing, note exactly what happened and at which point. Holding Power for 10 to 15 seconds forces a restart.
+
+**Do not re-lock the bootloader casually.** On the FP4, locking with anything but a clean stock install, or when `fastboot flashing get_unlock_ability` does not return 1, has bricked phones.
+
+### If `fastboot boot` rejects the image
+
+The image uses boot header v3, the format of the FP4's own `boot.img`: the device tree comes from the phone's `vendor_boot` partition, so nothing device-specific is baked in. If the bootloader refuses it, the fallback is ios-sweet's layout: a v2 image carrying the stock device tree (`lagoon.dtb` from `vendor_boot`).
+
+## Building
+
+```sh
+sudo apt install clang lld llvm python3      # or gcc-aarch64-linux-gnu
+shim/build.sh                                # -> shim/out/fp4-probe.img
+sudo apt install golang-go
+runner/build.sh                              # -> runner/out/fp4run.exe and fp4run
+```
+
+Desk check without a phone (runs the image in the Unicorn CPU emulator and saves each screen as a PNG):
+
+```sh
+pip install unicorn fdt pillow
+tools/fp4-emu-test.py shim/out/fp4-probe.img /tmp/screens
+tools/fp4-emu-test.py shim/out/fp4-probe.img /tmp/screens --gic
+tools/fp4-emu-test.py shim/out/fp4-probe.img /tmp/screens --check-mmu
+```
+
+The emulator checks logic and layout. It has no 16K pages, no interrupt controller and no exception delivery, so the MMU switch-on, the timer interrupt and the panic screen are only proven on the phone.
+
+## What changed from ios-sweet so far
+
+| File | Change |
+| --- | --- |
+| `shim/board.h` | New. Every FP4 address in one place (framebuffer `0xa0000000`, 1080x2340) |
+| `shim/shim.c` | Probe flow for the FP4: bands, boot facts, cores, MMU/GIC |
+| `shim/fdt.c` | Generic property lookup; reads the RAM banks |
+| `shim/initrd.c` | New. Finds our data behind the vendor ramdisk (boot header v3) |
+| `shim/loader.c` | Uses `initrd.c` to find the xnu payload |
+| `shim/build.sh` | Builds with clang/lld or gcc; packs a v3 image |
+| `tools/mkbootimg3.py`, `tools/mkblob.py` | New. Boot image and ramdisk packers, no external tools |
+| `tools/fp4-emu-test.py` | New. Emulator desk check |
+| `runner/` | New. `fp4run`, the PC-side program that runs an image on the phone unattended |
+
+Hardware facts and where each one comes from: [docs/FP4_HARDWARE.md](docs/FP4_HARDWARE.md).
+
+## Credits
+
+All of the hard work is upstream: ios-sweet by dipa-studio (MIT), on top of Apple's XNU (APSL). Apple's iOS files are not in this repository and never will be; later stages fetch them from Apple.
