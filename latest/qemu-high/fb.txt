@@ -41,7 +41,7 @@ dict>
 SWEET HID: touch registered
 SWEET BATTERY: static fallback, 100% 4200mV external=1 charging=0
 [0]ml_processor_register>pset_find(cluster_id=0) returned pset 0
-[0]ml_processor_register>cpu_id 0xfffffe29a1f60720 cluster_id 0 cpu
+[0]ml_processor_register>cpu_id 0xfffffe1b3f012b00 cluster_id 0 cpu
 _number 0 is type 0
 SWEET CPU: requested=1 selected=1 (limit=8)
 cpu_start() cpu: 0
@@ -51,7 +51,7 @@ Copyright (c) 1982, 1986, 1989, 1991, 1993
  The Regents of the University of California. All rights reserved.
 
 MAC Framework successfully initialized
-using 524 buffer headers and 524 cluster IO buffer headers
+using 3883 buffer headers and 3883 cluster IO buffer headers
 SWEET CPU: 1/1 CPUs initialized, SGI1 verified
 SWEET: platform expert registered
 SWEET FB: AppleCLCD 1080x2340 stride 4320 at 0xa0000000, default su

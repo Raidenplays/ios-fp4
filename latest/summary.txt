@@ -1,24 +1,16 @@
-fp4-ci 2026-12-05T02:38:01Z commit 442cb20
+fp4-ci 2026-12-05T02:41:49Z commit 60cf6ab
 probe: built, sha256 567473a1e4c11f75
 shim emu: ok
 shim emu-gic: ok
 shim emu-check-mmu: ok
 shim emu-payload-test: ok
 kernel: kernel.development.sweet, 17205024 bytes, sha256 469dfa136e009baa
-phone image: fp4-xnu-boot.img, 16855040 bytes, sha256 15814663df943a56
+phone image: fp4-xnu-boot.img, 16855040 bytes, sha256 32b053ed68e462f4
   cmdline: debug=0xc serial=3 cpus=1 keepsyms=1 -enable_kprintf_spam -noprogress wdt=-1
   device tree has no /sweet-ufs node: this kernel cannot touch storage
-qemu: exit 0, result {"status":"no_panic_observed","unknown_glyphs":0,"snapshot_only":true}
-qemu screen: 70 lines of text; last lines:
-     AMFI)
-    SWEET AMFI: platform binary policy registered (0)
-    calling mpo_policy_init for Sandbox
-    Security policy loaded: SWEET permissive sandbox stand-in (Sandbox)
-    SWEET Sandbox: permissive policy registered (0)
-    SWEET HFS: hfs-627.100.6 registered
-    mcache: 1 CPU(s), 64 bytes CPU cache line size
-    mbinit: done [64 MB total pool size, (42/21) split]
-    SK: netagent is enabled by default for this platform
-    DLIL: running SUM16 self-tests ... PASSED
-    dlil_init: Waiting for all the create dlil kernel threads to get sc
-    heduled at least once.
+qemu low: exit 0, result {"status":"no_panic_observed","unknown_glyphs":0,"snapshot_only":true}
+  70 lines of text on screen
+  reached "Waiting on ... IOMedia": the kernel is up and waiting for a root device
+qemu high: exit 0, result {"status":"no_panic_observed","unknown_glyphs":0,"snapshot_only":true}
+  70 lines of text on screen
+  reached "Waiting on ... IOMedia": the kernel is up and waiting for a root device

@@ -2,4 +2,4 @@
 [*] CPU model cortex-a76 supported
 phys_base=0xa4000000 boot_args=0xa64c8000 entry=0xa548c488
 {"status": "no_panic_observed", "unknown_glyphs": 0, "snapshot_only": true}
-/home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu/fb.png  /home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu/regs.txt  /home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu/qemu.log
+/home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu-low/fb.png  /home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu-low/regs.txt  /home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu-low/qemu.log
