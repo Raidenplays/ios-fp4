@@ -66,6 +66,37 @@ static void zero64(uintptr_t dst, uint64_t n)
 		d[i] = 0;
 }
 
+/*
+ * Move n bytes down by k = src - dst bytes (1..7) so that they start on an
+ * 8-byte boundary. dst is aligned, so the loads and stores of the main loop
+ * are aligned: each output word is the top of one input word joined to the
+ * bottom of the next. The loop stops while the "next" word still lies inside
+ * the data, and the rest is finished byte by byte, so nothing past the end is
+ * read. Moving down in ascending order never overwrites unread input.
+ */
+static void align_down(uintptr_t dst, uintptr_t src, uint64_t n)
+{
+	uint64_t k = src - dst;
+	unsigned shift = (unsigned)k * 8;
+	volatile uint64_t *w = (volatile uint64_t *)dst;
+	uint64_t words = (k + n) / 8;	/* whole aligned words that hold data */
+	uint64_t done = 0;
+
+	if (words >= 2) {
+		uint64_t cur = w[0];
+		for (uint64_t i = 0; i + 1 < words; i++) {
+			uint64_t next = w[i + 1];
+			w[i] = cur >> shift | next << (64 - shift);
+			cur = next;
+		}
+		done = (words - 1) * 8;
+	}
+	volatile uint8_t *d = (volatile uint8_t *)dst;
+	volatile const uint8_t *s8 = (volatile const uint8_t *)src;
+	for (uint64_t b = done; b < n; b++)
+		d[b] = s8[b];
+}
+
 typedef void (*xnu_entry_t)(uint64_t boot_args_pa);
 
 const char *loader_boot(uintptr_t dtb)
@@ -86,9 +117,19 @@ const char *loader_boot(uintptr_t dtb)
 
 	if (!bytes_eq(rd_start, "SWEETXNU", 8))
 		return "no SWEETXNU payload";
-	/* The copy loops below use aligned 8-byte loads (MMU off = Device memory). */
-	if (rd_start & 7)
-		return "payload not 8-byte aligned (pad the blob)";
+	/*
+	 * The copy loops below use aligned 8-byte loads (MMU off = Device
+	 * memory), but behind a vendor ramdisk of arbitrary size the payload can
+	 * start at any byte. Shift it down onto the boundary; this overwrites at
+	 * most the last 7 bytes of the vendor ramdisk, which nobody reads.
+	 */
+	if (rd_start & 7) {
+		if (!rd.blob)
+			return "payload not 8-byte aligned";
+		con_hex2("ALIGN", "by=", rd_start & 7, "size=", rd.blob_size);
+		align_down(rd_start & ~7UL, rd_start, rd.blob_size);
+		rd_start &= ~7UL;
+	}
 	const struct payload *p = (const struct payload *)rd_start;
 	if (p->version != 1 || (p->adt_off & 7))
 		return "bad payload header";

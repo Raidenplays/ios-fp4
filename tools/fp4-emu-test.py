@@ -9,7 +9,7 @@ logic and layout mistakes before a round trip to the phone. It cannot tell
 whether the real hardware behaves as assumed; that is what the probe is for.
 
     pip install unicorn fdt pillow
-    tools/fp4-emu-test.py shim/out/fp4-probe.img out-dir [--gic] [--check-mmu]
+    tools/fp4-emu-test.py shim/out/fp4-probe.img out-dir [--gic] [--check-mmu] [--payload-test]
 
 --gic        pretend the GICv3 system-register interface exists (no interrupts
              are delivered, so the timer test reports irqs=0)
@@ -19,6 +19,11 @@ whether the real hardware behaves as assumed; that is what the probe is for.
              stops when the MMU is switched on, and the tables are checked
              here instead (image cacheable, framebuffer write-combining,
              everything else Device memory).
+
+--payload-test  put a small stand-in "kernel" payload behind the vendor
+             ramdisk (at an odd offset) and check that the loader finds it,
+             aligns it, copies it to its physical address intact, fills in
+             boot_args, and jumps to it. Needs clang, ld.lld and llvm-objcopy.
 
 Unicorn does not deliver exceptions to the guest, so the shim's exception
 vectors and panic screen are not exercised.
@@ -93,6 +98,102 @@ def make_fdt(rd_start, rd_end):
     return tree.to_dtb(version=17)
 
 
+TEST_PHYS, TEST_MEM = 0x86000000, 0x01000000
+TEST_VIRT = 0xFFFFFFF007000000
+GREEN, RED = 0xFF00FF00, 0xFFFF0000
+
+
+def mix(words):
+    acc = 0
+    for w in words:
+        acc = (acc + w) & (2**64 - 1)
+        acc ^= (acc << 7) & (2**64 - 1)
+    return acc
+
+
+def test_payload(tmpdir):
+    """A SWEETXNU payload (tools/mkpayload.py layout) whose "kernel" checksums its
+    own data, checks boot_args, paints a green or red square and resets."""
+    words = [(i * 0x9E3779B97F4A7C15 + 0x1234567) & (2**64 - 1) for i in range(4096)]
+    src = f"""
+        .text
+        .globl _start
+    _start:
+        mov x20, x0                  // boot_args (physical)
+        ldr x1, [x20, #40]           // Video.v_baseAddr
+        adr x2, pattern
+        mov x3, #{len(words)}
+        mov x4, #0
+    1:  ldr x5, [x2], #8
+        add x4, x4, x5
+        eor x4, x4, x4, lsl #7
+        subs x3, x3, #1
+        b.ne 1b
+        ldr x6, expected
+        cmp x4, x6
+        b.ne bad
+        ldr x5, [x20, #16]           // physBase
+        ldr x6, want_phys
+        cmp x5, x6
+        b.ne bad
+        ldr x5, [x20, #8]            // virtBase
+        ldr x6, want_virt
+        cmp x5, x6
+        b.ne bad
+        ldr x5, bss                  // must have been zeroed by the loader
+        cbnz x5, bad
+        ldr w7, green
+        b paint
+    bad:
+        ldr w7, red
+    paint:
+        mov x3, #64
+    2:  str w7, [x1], #4
+        subs x3, x3, #1
+        b.ne 2b
+        ldr x0, reset_fn
+        smc #0
+    3:  b 3b
+        .balign 8
+    expected:  .quad {mix(words):#x}
+    want_phys: .quad {TEST_PHYS:#x}
+    want_virt: .quad {TEST_VIRT:#x}
+    reset_fn:  .quad 0x84000009
+    green:     .long {GREEN:#x}
+    red:       .long {RED:#x}
+    pattern:
+    """ + "\n".join(f"        .quad {w:#x}" for w in words) + """
+        .bss
+        .balign 8
+    bss: .skip 4096
+    """
+    asm, obj, elf, raw = (os.path.join(tmpdir, n) for n in ("k.S", "k.o", "k.elf", "k.bin"))
+    with open(asm, "w") as f:
+        f.write(src)
+    subprocess.run(["clang", "--target=aarch64-none-elf", "-c", asm, "-o", obj], check=True)
+    subprocess.run(["ld.lld", "-static", "-Ttext=0", "-N", "-e", "_start", obj, "-o", elf], check=True)
+    subprocess.run(["llvm-objcopy", "-O", "binary", "-j", ".text", elf, raw], check=True)
+    with open(raw, "rb") as f:
+        code = f.read()
+    seg_va = TEST_VIRT + 0x4000
+    vmsize = (len(code) + 4096 + 0x3FFF) & ~0x3FFF          # code + bss, 16K pages
+    kernel_end = seg_va + vmsize
+    adt = b"FAKEADT!" * 4
+    out = bytearray(0x2A8 + 32)
+    seg_off = len(out)
+    out += code
+    out += bytes(-len(out) & 0xF)
+    adt_off = len(out)
+    out += adt
+    out += bytes(-len(out) & 0xF)
+    struct.pack_into("<8sII", out, 0, b"SWEETXNU", 1, 1)
+    struct.pack_into("<7Q", out, 0x10, TEST_VIRT, seg_va, adt_off, len(adt), kernel_end, TEST_PHYS, TEST_MEM)
+    out[0x48:0x48 + 9] = b"emu-test\0"
+    struct.pack_into("<4Q", out, 0x2A8, seg_va, vmsize, seg_off, len(code))
+    return bytes(out), dict(code=code, adt=adt, seg_pa=seg_va - TEST_VIRT + TEST_PHYS,
+                            adt_pa=kernel_end - TEST_VIRT + TEST_PHYS)
+
+
 def symbols(elf):
     out = subprocess.run(["llvm-nm", elf], capture_output=True, text=True, check=True).stdout
     return {name: int(addr, 16) for addr, _, name in (l.split() for l in out.splitlines() if len(l.split()) == 3)}
@@ -105,6 +206,7 @@ def main():
     ap.add_argument("--elf", default=None, help="shim.elf for the 'stage' symbol (default: next to the image)")
     ap.add_argument("--gic", action="store_true")
     ap.add_argument("--check-mmu", action="store_true")
+    ap.add_argument("--payload-test", action="store_true")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
@@ -114,6 +216,12 @@ def main():
     stage_addr = KERNEL_ADDR + symbols(elf)["stage"]
 
     vendor_rd = b"\x1f\x8b\x08\x00" + bytes(VENDOR_RD_SIZE - 4)
+    payload_info = None
+    if args.payload_test:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import mkblob
+        payload, payload_info = test_payload(args.outdir)
+        ramdisk = mkblob.wrap(payload)
     initrd = vendor_rd + ramdisk
     dtb = make_fdt(RD_ADDR, RD_ADDR + len(initrd))
 
@@ -277,6 +385,20 @@ def main():
     print(f"smc calls: {state['smc']}, screens: {state['shots']}, clean reset: {state['done']}")
     if args.check_mmu:
         sys.exit(0 if check_tables(uc, len(kernel)) else 1)
+    if payload_info:
+        shot("payload")
+        px = struct.unpack("<I", bytes(uc.mem_read(FB, 4)))[0]
+        checks = [
+            ("the stand-in kernel ran and reset the phone", state["done"]),
+            ("kernel segment copied intact to its physical address",
+             bytes(uc.mem_read(payload_info["seg_pa"], len(payload_info["code"]))) == payload_info["code"]),
+            ("device tree copied behind the kernel",
+             bytes(uc.mem_read(payload_info["adt_pa"], len(payload_info["adt"]))) == payload_info["adt"]),
+            ("checksum, boot_args and zeroed bss verified by the kernel itself (green square)", px == GREEN),
+        ]
+        for what, ok in checks:
+            print(("ok   " if ok else "FAIL ") + what)
+        sys.exit(0 if all(ok for _, ok in checks) else 1)
     sys.exit(0 if state["done"] else 1)
 
 
