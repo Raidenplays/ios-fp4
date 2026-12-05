@@ -6,8 +6,8 @@ A port of [ios-sweet](https://github.com/dipa-studio/ios-sweet) (Apple's open-so
 
 | Stage | What it proves | State |
 | --- | --- | --- |
-| 1. Probe | Our own code runs on the phone and can draw; CPU features, RAM layout, all 8 cores, interrupts | **image built, checked in an emulator, waiting for its first run on a phone** |
-| 2. Kernel console | XNU builds for the FP4 and prints its boot log on the screen | next |
+| 1. Probe | Our own code runs on the phone and can draw; CPU features, RAM layout, all 8 cores, interrupts | image built, checked in an emulator, **waiting for its first run on a phone** |
+| 2. Kernel console | XNU builds for the FP4 and prints its boot log on the screen | kernel patch, device tree, loader and CI are in place; **waiting for the first CI build** |
 | 3. Storage and root | UFS driver reads `userdata`; iOS root image; launchd starts | |
 | 4. Display and GUI | SpringBoard draws at 1080x2340 | |
 | 5. Input | Himax touchscreen over I2C; power and volume keys | |
@@ -62,6 +62,30 @@ If the phone sits on the fastboot screen, reboots, or shows nothing, note exactl
 
 The image uses boot header v3, the format of the FP4's own `boot.img`: the device tree comes from the phone's `vendor_boot` partition, so nothing device-specific is baked in. If the bootloader refuses it, the fallback is ios-sweet's layout: a v2 image carrying the stock device tree (`lagoon.dtb` from `vendor_boot`).
 
+## Stage 2: the kernel
+
+The kernel is built by GitHub Actions (`.github/workflows/fp4.yml`) on every push to `fp4` that touches `xnu/patches/`, `shim/` or `tools/`:
+
+1. **kernel** (macOS runner, about 40 minutes, cached by patch series): upstream's recipe plus `0900-fp4-early-framebuffer.patch`. A numbered patch that fails to apply stops the build instead of being skipped.
+2. **image** (Linux, a few minutes): builds the shim, runs the emulator desk checks, packs `fp4-xnu-boot.img`, and boots the same kernel in QEMU for a minute.
+
+Where the results go:
+
+| What | Where |
+| --- | --- |
+| `fp4-xnu-boot.img`, `fp4-probe.img`, `fp4run.exe` | the run's **fp4-images** artifact (Actions tab) |
+| Summary, compile errors, the QEMU screen as picture and text | branch `ci-results`, folder `latest/` |
+| The kernel itself, full build log | artifacts only, never committed |
+
+What is FP4-specific in the kernel so far is only the early debug console's framebuffer (address `0xa0000000`, 2340 lines). Interrupt controller, timer and core start-up come from the device tree that `tools/mkadt.py` generates, and those addresses match the Redmi. Board numbers for the tools are in `tools/board.py`.
+
+Two choices differ from upstream on purpose:
+
+- **Memory.** The kernel gets the DDR bank above 4 GiB (`0x100000000`, 3 GiB). The Redmi's low window (`0xb0000000` + 1.2 GiB) would run through the FP4's TrustZone region at `0xc0000000`.
+- **Storage.** The device tree has no `/sweet-ufs` node unless `tools/mkadt.py --ufs` is passed, so this kernel has no storage driver and cannot read or write the phone's partitions. It will print its boot log and then wait for a root device that never comes; that is the expected end of stage 2.
+
+Running it on the phone is the same as the probe: `fp4run.exe -image fp4-xnu-boot.img` (no timing verdict for this image; the screen is the result).
+
 ## Building
 
 ```sh
@@ -95,9 +119,23 @@ The emulator checks logic and layout. It has no 16K pages, no interrupt controll
 | `tools/mkbootimg3.py`, `tools/mkblob.py` | New. Boot image and ramdisk packers, no external tools |
 | `tools/fp4-emu-test.py` | New. Emulator desk check |
 | `runner/` | New. `fp4run`, the PC-side program that runs an image on the phone unattended |
+| `xnu/patches/0900-fp4-early-framebuffer.patch` | New. Early kernel console on the FP4's framebuffer; board constants in `SWEET.h` |
+| `tools/board.py`, `tools/mkadt.py`, `tools/qemu-sweet.py` | FP4 framebuffer and memory windows; storage node opt-in (`--ufs`) |
+| `shim/loader.c` | Shifts a payload that lands at an odd address behind the vendor ramdisk |
+| `tools/fp4-ci.sh`, `.github/workflows/fp4.yml` | New. Image build, QEMU boot test, results branch |
 
 Hardware facts and where each one comes from: [docs/FP4_HARDWARE.md](docs/FP4_HARDWARE.md).
 
 ## Credits
 
 All of the hard work is upstream: ios-sweet by dipa-studio (MIT), on top of Apple's XNU (APSL). Apple's iOS files are not in this repository and never will be; later stages fetch them from Apple.
+
+## Handoff
+
+Observed means seen in a tool's output; nothing below has been observed on a real Fairphone 4 yet.
+
+- **2026-12-04, stage 1.** Probe image builds (clang/lld locally). Observed in the Unicorn emulator: all screens draw, the blob is found behind a fake vendor ramdisk at an odd offset, PSCI CPU_ON for 7 cores, 16K page tables correct, clean reset after 136.7 s of delays. Not observed anywhere: the MMU actually switching on, a real interrupt, the panic screen, `fastboot boot` accepting a header v3 image on the FP4.
+- **2026-12-04, stage 2 prep.** All 81 upstream patches plus `0900` apply cleanly to xnu-8796.141.3 (checked locally with `git apply`). The loader's alignment shift passes a host test (1407 cases) and an emulator test with a stand-in kernel. The kernel has not been compiled with the FP4 patch yet: the first CI run does that. The gcc build of the shim (what CI uses) has not been run either; locally only clang was available.
+- **Guesses to confirm with the probe:** RAM exists at `0x100000000`..`0x1c0000000` on both the 6 GB and 8 GB FP4; the bootloader's framebuffer is at `0xa0000000` in a8r8g8b8; both core types support 16K pages.
+- **Next:** read `ci-results` after the first run and fix whatever the build or the QEMU boot shows. On the phone: run the probe (`fp4run.exe`), film the three screens.
+
