@@ -1,24 +1,24 @@
-fp4-ci 2026-12-05T01:57:24Z commit f55b575
+fp4-ci 2026-12-05T02:38:01Z commit 442cb20
 probe: built, sha256 567473a1e4c11f75
 shim emu: ok
 shim emu-gic: ok
 shim emu-check-mmu: ok
 shim emu-payload-test: ok
 kernel: kernel.development.sweet, 17205024 bytes, sha256 469dfa136e009baa
-phone image: fp4-xnu-boot.img, 16855040 bytes, sha256 cc3d0a2b7b0bba6b
+phone image: fp4-xnu-boot.img, 16855040 bytes, sha256 15814663df943a56
   cmdline: debug=0xc serial=3 cpus=1 keepsyms=1 -enable_kprintf_spam -noprogress wdt=-1
   device tree has no /sweet-ufs node: this kernel cannot touch storage
-qemu: exit 0, result {"status":"panic","unknown_glyphs":3,"snapshot_only":true}
-qemu screen: 21 lines of text; last lines:
-    SWEET EARLY 10: TTBR0 off; TLB flushed
-    SWEET EARLY 11: physmap table pointers rebound
-    SWEET EARLY 12: calling pmap_bootstrap
-    SWEET EARLY 13: pmap_bootstrap done
-    SWEET EARLY 14: early I/O page tables ready
-    SWEET EARLY 15: arm_vm_init returned
-    SWEET EARLY 16: calling serial_init
-    SWEET EARLY 17: fbcon config read; mapping
-    SWEET EARLY PANIC: pmap_map_bd_with_options: no PTE for vaddr=0xfff
-    ffe000c000000, virt=0xfffffe000a000000, start=0xa0000000, end=0xa23
-    00000, prot=0x3, options=0x1 @pmap.c:1835
-    ???
+qemu: exit 0, result {"status":"no_panic_observed","unknown_glyphs":0,"snapshot_only":true}
+qemu screen: 70 lines of text; last lines:
+     AMFI)
+    SWEET AMFI: platform binary policy registered (0)
+    calling mpo_policy_init for Sandbox
+    Security policy loaded: SWEET permissive sandbox stand-in (Sandbox)
+    SWEET Sandbox: permissive policy registered (0)
+    SWEET HFS: hfs-627.100.6 registered
+    mcache: 1 CPU(s), 64 bytes CPU cache line size
+    mbinit: done [64 MB total pool size, (42/21) split]
+    SK: netagent is enabled by default for this platform
+    DLIL: running SUM16 self-tests ... PASSED
+    dlil_init: Waiting for all the create dlil kernel threads to get sc
+    heduled at least once.

@@ -1,73 +1,73 @@
-SWEET EARLY 1: arm_init entered (MMU on)
-SWEET EARLY 2: PE_init_platform done
-SWEET EARLY 3: ml_parse_cpu_topology done
-SWEET EARLY 4: cpu_bootstrap done
-SWEET EARLY 5: kernel_startup_bootstrap done
-SWEET EARLY 6: cpu_init done
-SWEET EARLY 7: entering arm_vm_init
-SWEET EARLY 8: leaving bootstrap TTBR0
-SWEET EARLY 9: kernel framebuffer VA live
-SWEET EARLY 10: TTBR0 off; TLB flushed
-SWEET EARLY 11: physmap table pointers rebound
-SWEET EARLY 12: calling pmap_bootstrap
-SWEET EARLY 13: pmap_bootstrap done
-SWEET EARLY 14: early I/O page tables ready
-SWEET EARLY 15: arm_vm_init returned
-SWEET EARLY 16: calling serial_init
-SWEET EARLY 17: fbcon config read; mapping
-
-SWEET EARLY PANIC: pmap_map_bd_with_options: no PTE for vaddr=0xfff
-ffe000c000000, virt=0xfffffe000a000000, start=0xa0000000, end=0xa23
-00000, prot=0x3, options=0x1 @pmap.c:1835
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+dlil_init: All the created dlil kernel threads have been scheduled
+at least once. Proceeding.
+SK[0]: skmem_region_init              seg_size 16384, md_seg_size 1
+6384, drv_buf_seg_size 65536 [eff 65536], usr_buf_seg_size 16384
+Skywalk: running self-tests
+Skywalk: sk_copy64_8 ... PASSED
+Skywalk: sk_copy32_8 ... PASSED
+Skywalk: sk_copy64_16 ... PASSED
+Skywalk: sk_copy32_16 ... PASSED
+Skywalk: sk_copy64_20 ... PASSED
+Skywalk: sk_copy64_24 ... PASSED
+Skywalk: sk_copy64_32 ... PASSED
+Skywalk: sk_copy32_32 ... PASSED
+Skywalk: sk_copy64_40 ... PASSED
+Skywalk: sk_copy64_64x ... PASSED
+Skywalk: sk_copy64_32x ... PASSED
+Skywalk: sk_copy64_8x ... PASSED
+Skywalk: sk_copy64_4x ... PASSED
+Skywalk: sk_zero_16 ... PASSED
+Skywalk: sk_zero_32 ... PASSED
+Skywalk: sk_zero_48 ... PASSED
+Skywalk: sk_zero_128 ... PASSED
+Skywalk: memcmp mask ... PASSED
+bsd_autoconf: calling kminit
+ifnet_attach: All kernel threads created for interface lo0 have bee
+n scheduled at least once. Proceeding.
+ifnet_attach: Waiting for all kernel threads created for interface
+gif0 to get scheduled at least once.
+ifnet_attach: All kernel threads created for interface gif0 have be
+en scheduled at least once. Proceeding.
+skip attaching fsw to lo0 using legacy TX modelifnet_attach: Waitin
+g for all kernel threads created for interface stf0 to get schedule
+d at least once.
+ifnet_attach: All kernel threads created for interface stf0 have be
+en scheduled at least once. Proceeding.
+Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IO
+Media</string><key>Content</key><string ID="2">Apple_HFS</string></
+dict>
 
 
+SWEET HID: touch registered
+SWEET BATTERY: static fallback, 100% 4200mV external=1 charging=0
+[0]ml_processor_register>pset_find(cluster_id=0) returned pset 0
+[0]ml_processor_register>cpu_id 0xfffffe29a1f60720 cluster_id 0 cpu
+_number 0 is type 0
+SWEET CPU: requested=1 selected=1 (limit=8)
+cpu_start() cpu: 0
+SWEET CPU: cpu=0 entered initCPU mpidr=0x0 EL1 IRQs=1
+SWEET CPU: cpu=0 mpidr=0x0 came alive; SGI1 OK
+Copyright (c) 1982, 1986, 1989, 1991, 1993
+ The Regents of the University of California. All rights reserved.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-???
+MAC Framework successfully initialized
+using 524 buffer headers and 524 cluster IO buffer headers
+SWEET CPU: 1/1 CPUs initialized, SGI1 verified
+SWEET: platform expert registered
+SWEET FB: AppleCLCD 1080x2340 stride 4320 at 0xa0000000, default su
+rface 1, presented as 1125x2436
+ktriage_register_subsystem_strings: set subsystem 8 strings
+calling mpo_policy_init for SWEET AMFI
+Security policy loaded: SWEET built-in Mobile File Integrity (SWEET
+ AMFI)
+SWEET AMFI: platform binary policy registered (0)
+calling mpo_policy_init for Sandbox
+Security policy loaded: SWEET permissive sandbox stand-in (Sandbox)
+SWEET Sandbox: permissive policy registered (0)
+SWEET HFS: hfs-627.100.6 registered
+mcache: 1 CPU(s), 64 bytes CPU cache line size
+mbinit: done [64 MB total pool size, (42/21) split]
+SK: netagent is enabled by default for this platform
+DLIL: running SUM16 self-tests ... PASSED
+dlil_init: Waiting for all the create dlil kernel threads to get sc
+heduled at least once.

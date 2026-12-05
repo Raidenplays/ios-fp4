@@ -1,5 +1,5 @@
 {
-  "status": "panic",
-  "unknown_glyphs": 3,
+  "status": "no_panic_observed",
+  "unknown_glyphs": 0,
   "snapshot_only": true
 }
