@@ -1,0 +1,41 @@
+Taking exception 1 [Undefined Instruction] on CPU 0
+...from EL1 to EL1
+...with ESR 0x0/0x2000000
+...with ELR 0xfffffe0007324f40
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5
+Taking exception 3 [Prefetch Abort] on CPU 0
+...from EL1 to EL1
+...with ESR 0x21/0x86000005
+...with FAR 0x0
+...with ELR 0x0
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5
+Taking exception 3 [Prefetch Abort] on CPU 0
+...from EL1 to EL1
+...with ESR 0x21/0x86000005
+...with FAR 0x0
+...with ELR 0x0
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5
+Taking exception 3 [Prefetch Abort] on CPU 0
+...from EL1 to EL1
+...with ESR 0x21/0x86000005
+...with FAR 0x0
+...with ELR 0x0
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5
+Taking exception 3 [Prefetch Abort] on CPU 0
+...from EL1 to EL1
+...with ESR 0x21/0x86000005
+...with FAR 0x0
+...with ELR 0x0
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5
+Taking exception 3 [Prefetch Abort] on CPU 0
+...from EL1 to EL1
+...with ESR 0x21/0x86000005
+...with FAR 0x0
+...with ELR 0x0
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5
+Taking exception 3 [Prefetch Abort] on CPU 0
+...from EL1 to EL1
+...with ESR 0x21/0x86000005
+...with FAR 0x0
+...with ELR 0x0
+...to EL1 PC 0xfffffe0007488000 PSTATE 0x4003c5

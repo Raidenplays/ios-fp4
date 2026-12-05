@@ -1,0 +1,5 @@
+[*] Found QEMU: QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+[*] CPU model cortex-a76 supported
+phys_base=0xa4000000 boot_args=0xa64c8000 entry=0xa548c488
+{"status": "panic", "unknown_glyphs": 3, "snapshot_only": true}
+/home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu/fb.png  /home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu/regs.txt  /home/runner/work/ios-fp4/ios-fp4/ciout/work/qemu/qemu.log

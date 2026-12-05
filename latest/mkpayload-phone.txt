@@ -1,0 +1,18 @@
+cputype: 0x100000c
+cpusub: 0
+fixups: 0
+virt_base: 0xfffffe0006000000
+entry: 0xfffffe000748c488
+kernel_end: 0xfffffe00084c4000
+ramdisk: None
+size: 16593360
+   __TEXT 0xfffffe0007004000 0x160000
+   __DATA_CONST 0xfffffe0007164000 0x180000
+   __TEXT_EXEC 0xfffffe00072e4000 0x850000
+   __KLD 0xfffffe0007b34000 0x4000
+   __LASTDATA_CONST 0xfffffe0007b38000 0x4000
+   __KLDDATA 0xfffffe0007b3c000 0x4000
+   __DATA 0xfffffe0007b40000 0x534000
+   __BOOTDATA 0xfffffe0008074000 0x4c000
+   __LINKINFO 0xfffffe00080c0000 0x4c000
+   __LINKEDIT 0xfffffe000810c000 0x3b8000

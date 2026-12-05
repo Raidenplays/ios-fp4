@@ -1,4 +1,4 @@
-run: 1 (id 47463208827) on fp4 at ba26095ce96d3a3feb7369444c2679e241ceeb1a
-url: https://github.com/Raidenplays/ios-fp4/actions/runs/47463208827
-kernel job: cancelled
-image script exit: 3
+run: 2 (id 47463673088) on fp4 at f55b57525aa410c07de676107050b115a08a518f
+url: https://github.com/Raidenplays/ios-fp4/actions/runs/47463673088
+kernel job: success
+image script exit: 0
