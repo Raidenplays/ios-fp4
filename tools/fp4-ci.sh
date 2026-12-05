@@ -80,31 +80,49 @@ else
 	say "phone image: BUILD FAILED (see mkpayload-phone.txt, shim-build.log)"; fail=1
 fi
 
-# ---- 4. QEMU boot test ------------------------------------------------------
-if command -v qemu-system-aarch64 >/dev/null; then
-	Q=$RES/qemu; mkdir -p "$Q"
-	python3 tools/mkadt.py "$W/fp4-qemu.adt" --qemu 2> "$RES/mkadt-qemu.log" \
-		&& python3 tools/mkpayload.py "$KERNEL" "$W/fp4-qemu.adt" "$W/payload-qemu.bin" --cmdline "$CMDLINE_QEMU" > "$RES/mkpayload-qemu.txt" 2>&1
-	if [ -f "$W/payload-qemu.bin" ]; then
-		# --kernel lets the tool read the screen back as text; fall back to a picture only.
-		python3 tools/qemu-sweet.py "$W/payload-qemu.bin" "$W/qemu" --secs "${QEMU_SECS:-60}" --kernel "$KERNEL" > "$Q/run.log" 2>&1
-		rc=$?
-		if [ ! -f "$W/qemu/fb.png" ]; then
-			python3 tools/qemu-sweet.py "$W/payload-qemu.bin" "$W/qemu" --secs "${QEMU_SECS:-60}" >> "$Q/run.log" 2>&1
-			rc=$?
-		fi
-		for f in fb.png fb.txt result.json regs.txt serial.txt; do
-			[ -f "$W/qemu/$f" ] && cp "$W/qemu/$f" "$Q/"
-		done
-		[ -f "$W/qemu/qemu.log" ] && tail -n 300 "$W/qemu/qemu.log" > "$Q/qemu.log.tail"
-		say "qemu: exit $rc, result $(tr -d '\n ' < "$Q/result.json" 2>/dev/null || echo none)"
-		if [ -f "$Q/fb.txt" ]; then
-			say "qemu screen: $(grep -c . "$Q/fb.txt") lines of text; last lines:"
-			grep . "$Q/fb.txt" | tail -n 12 | sed 's/^/    /' | tee -a "$SUM"
-		fi
-	else
-		say "qemu: payload build failed (see mkpayload-qemu.txt)"; fail=1
+# ---- 4. QEMU boot tests -----------------------------------------------------
+# QEMU's virt board has its own interrupt controller addresses, so these use
+# the --qemu device tree. "low" is the small window below the TrustZone region;
+# "high" puts the kernel where the phone image puts it (above 4 GiB, 3 GiB).
+qemu_boot() {	# name, extra mkadt flags
+	local name=$1 Q=$RES/qemu${1:+-$1}
+	shift
+	mkdir -p "$Q"
+	python3 tools/mkadt.py "$W/fp4-qemu-$name.adt" --qemu "$@" 2> "$Q/mkadt.log" \
+		&& python3 tools/mkpayload.py "$KERNEL" "$W/fp4-qemu-$name.adt" "$W/payload-qemu-$name.bin" --cmdline "$CMDLINE_QEMU" > "$Q/mkpayload.txt" 2>&1
+	if [ ! -f "$W/payload-qemu-$name.bin" ]; then
+		say "qemu $name: payload build failed (see qemu-$name/mkpayload.txt)"; fail=1
+		return
 	fi
+	# --kernel lets the tool read the screen back as text; fall back to a picture only.
+	python3 tools/qemu-sweet.py "$W/payload-qemu-$name.bin" "$W/qemu-$name" --secs "${QEMU_SECS:-60}" --kernel "$KERNEL" > "$Q/run.log" 2>&1
+	local rc=$?
+	if [ ! -f "$W/qemu-$name/fb.png" ]; then
+		python3 tools/qemu-sweet.py "$W/payload-qemu-$name.bin" "$W/qemu-$name" --secs "${QEMU_SECS:-60}" >> "$Q/run.log" 2>&1
+		rc=$?
+	fi
+	for f in fb.png fb.txt result.json regs.txt serial.txt; do
+		[ -f "$W/qemu-$name/$f" ] && cp "$W/qemu-$name/$f" "$Q/"
+	done
+	[ -f "$W/qemu-$name/qemu.log" ] && tail -n 300 "$W/qemu-$name/qemu.log" > "$Q/qemu.log.tail"
+	say "qemu $name: exit $rc, result $(tr -d '\n ' < "$Q/result.json" 2>/dev/null || echo none)"
+	if [ -f "$Q/fb.txt" ]; then
+		# The console wraps around the screen: these are screen lines, not the end of the log.
+		say "  $(grep -c . "$Q/fb.txt") lines of text on screen"
+		if grep -q 'panic(cpu \|SWEET EARLY PANIC' "$Q/fb.txt"; then
+			say "  PANIC on screen:"; grep -A4 'panic(cpu \|SWEET EARLY PANIC' "$Q/fb.txt" | head -n 8 | sed 's/^/    /' | tee -a "$SUM"
+			fail=1
+		fi
+		if grep -q 'Waiting on <dict' "$Q/fb.txt"; then
+			say "  reached \"Waiting on ... IOMedia\": the kernel is up and waiting for a root device"
+		else
+			say "  did NOT reach the wait for a root device"; fail=1
+		fi
+	fi
+}
+if command -v qemu-system-aarch64 >/dev/null; then
+	qemu_boot low
+	qemu_boot high --highmem
 else
 	say "qemu: skipped (qemu-system-aarch64 not installed)"
 fi

@@ -7,7 +7,7 @@ A port of [ios-sweet](https://github.com/dipa-studio/ios-sweet) (Apple's open-so
 | Stage | What it proves | State |
 | --- | --- | --- |
 | 1. Probe | Our own code runs on the phone and can draw; CPU features, RAM layout, all 8 cores, interrupts | image built, checked in an emulator, **waiting for its first run on a phone** |
-| 2. Kernel console | XNU builds for the FP4 and prints its boot log on the screen | kernel patch, device tree, loader and CI are in place; **waiting for the first CI build** |
+| 2. Kernel console | XNU builds for the FP4 and prints its boot log on the screen | builds in CI and boots in QEMU as far as "waiting for a root device"; **not tried on a phone yet** |
 | 3. Storage and root | UFS driver reads `userdata`; iOS root image; launchd starts | |
 | 4. Display and GUI | SpringBoard draws at 1080x2340 | |
 | 5. Input | Himax touchscreen over I2C; power and volume keys | |
@@ -67,7 +67,7 @@ The image uses boot header v3, the format of the FP4's own `boot.img`: the devic
 The kernel is built by GitHub Actions (`.github/workflows/fp4.yml`) on every push to `fp4` that touches `xnu/patches/`, `shim/` or `tools/`:
 
 1. **kernel** (macOS runner, about 40 minutes, cached by patch series): upstream's recipe plus this fork's `09xx` patches. A numbered patch that fails to apply stops the build instead of being skipped. GitHub retired the macOS 14 runners (and with them Xcode 15) on 2026-11-02, so this builds on `macos-15` with Xcode 16.0; `0901` adds the `IORPC.kernelContent` member that Xcode 16's `iig` expects. Upstream's `xnu.yml` still names `macos-14` and no longer starts.
-2. **image** (Linux, a few minutes): builds the shim, runs the emulator desk checks, packs `fp4-xnu-boot.img`, and boots the same kernel in QEMU for a minute.
+2. **image** (Linux, a few minutes): builds the shim, runs the emulator desk checks, packs `fp4-xnu-boot.img`, and boots the same kernel in QEMU twice for a minute each: once in the small low-memory window, once where the phone image puts it (above 4 GiB). A panic on screen, or not reaching the wait for a root device, fails the run.
 
 Where the results go:
 
@@ -139,6 +139,9 @@ Observed means seen in a tool's output; nothing below has been observed on a rea
 - **2026-12-04, stage 2 prep.** All 81 upstream patches plus `0900` apply cleanly to xnu-8796.141.3 (checked locally with `git apply`). The loader's alignment shift passes a host test (1407 cases) and an emulator test with a stand-in kernel. The kernel has not been compiled with the FP4 patch yet: the first CI run does that. The gcc build of the shim (what CI uses) has not been run either; locally only clang was available.
 - **2026-12-04, CI run 1** (commit `ba26095`). Kernel job cancelled before it started: "The configuration 'macos-14-arm64-us-default' is not supported" (image retired). Image job observed working: the gcc-built shim passes all four emulator checks, `fp4run` builds, the artifact uploads, and `ci-results` is written.
 - **2026-12-04, Xcode 16.** Moved the kernel job to `macos-15` / Xcode 16.0 and added `0901-xcode16-iorpc-kernelcontent.patch`. Whether xnu-8796 plus the series compiles with Xcode 16's clang and SDK is not known yet; expect further compile fixes, each as a new `09xx` patch. `kernel-build-errors.txt` on `ci-results` lists them after a failed run.
+- **2026-12-05, CI run 2** (commit `f55b575`). Observed: the kernel compiles on `macos-15` with Xcode 16.0 using `0900` + `0901` and nothing else ("XNU Build Done", 8 minutes). In QEMU it ran through early stage 17 on the FP4 framebuffer, then panicked in `fbcon_probe` (`pmap_map_bd_with_options: no PTE`): the 35 MB framebuffer mapping was larger than the early I/O page tables. Fixed in `tools/board.py` (map the visible frame, 0x9a4000).
+- **2026-12-05, CI run 3** (commit `442cb20`). Observed in QEMU (low window, one CPU): full kernel start-up on the FP4 device tree, `SWEET FB: AppleCLCD 1080x2340 stride 4320 at 0xa0000000`, no panic, ends at `Waiting on ... IOMedia ... Apple_HFS`, which is the expected end of stage 2 because the device tree has no storage node. QEMU has its own interrupt controller and none of the phone's firmware, so this says nothing yet about the real GIC, the real framebuffer or the memory map.
 - **Guesses to confirm with the probe:** RAM exists at `0x100000000`..`0x1c0000000` on both the 6 GB and 8 GB FP4; the bootloader's framebuffer is at `0xa0000000` in a8r8g8b8; both core types support 16K pages.
-- **Next:** read `ci-results` after the first run and fix whatever the build or the QEMU boot shows. On the phone: run the probe (`fp4run.exe`), film the three screens.
+- **Next, on the phone:** run the probe (`fp4run.exe`) and film the three screens; then `fp4run.exe -image fp4-xnu-boot.img -timeout 1m` and film the kernel's boot log. The kernel never returns to fastboot by itself: hold Power for 10 to 15 seconds afterwards.
+- **Next, in the tree:** stage 3 needs the user's go-ahead before anything is built with `--ufs`.
 
