@@ -54,11 +54,14 @@ def validate_patches(verbose=False):
             if not ('--- ' in head or 'diff ' in head or 'Index:' in head):
                 errors.append(f"Patch missing standard diff header: {fname}")
 
-    # Check contiguous sequence
-    if seen_numbers:
-        sorted_nums = sorted(seen_numbers.keys())
-        expected = 1
-        for num in sorted_nums:
+    # Check contiguous sequences. 0001.. is the ios-sweet series; 0900.. is the
+    # Fairphone 4 fork's own series, applied on top so upstream patches can be
+    # merged without renumbering.
+    fork_base = 900
+    for base, nums in ((1, sorted(n for n in seen_numbers if n < fork_base)),
+                       (fork_base, sorted(n for n in seen_numbers if n >= fork_base))):
+        expected = base
+        for num in nums:
             if num != expected:
                 errors.append(f"Gap in patch sequence: expected {expected:04d}, found {num:04d} ({seen_numbers[num]})")
                 expected = num + 1
@@ -71,7 +74,9 @@ def validate_patches(verbose=False):
             print(f"    - {err}")
         return False
 
-    print(green(f"[✓] Validated {len(patch_files)} patches (0001-{len(patch_files):04d} contiguous, format OK)"))
+    upstream = [n for n in seen_numbers if n < fork_base]
+    print(green(f"[✓] Validated {len(patch_files)} patches (0001-{max(upstream):04d} contiguous, "
+                f"{len(seen_numbers) - len(upstream)} fork patch(es) from {fork_base:04d}, format OK)"))
     return True
 
 
